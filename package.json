@@ -1,0 +1,14 @@
+{
+  "name": "carteado",
+  "version": "1.0.0",
+  "description": "Texas Hold'em no navegador — mesas contra a IA ou contra amigos, sem dependências.",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

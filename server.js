@@ -13,8 +13,13 @@ const os = require('os');
 const crypto = require('crypto');
 const Poker = require('./public/engine.js');
 
-const PORT = Number(process.argv[2] || process.env.PORT || 8080);
+// Em hospedagem (Render, Fly, Railway…) a porta vem por variável de ambiente
+// e é a única que o proxy aceita — por isso ela ganha do argumento da linha.
+const PORT = Number(process.env.PORT || process.argv[2] || 8080);
 const PUBLIC = path.join(__dirname, 'public');
+// Endereço público fixo quando hospedado. O Render preenche RENDER_EXTERNAL_URL
+// sozinho; em outros lugares dá para passar CARTEADO_URL na mão.
+const EXTERNAL_URL = (process.env.CARTEADO_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
 // CARTEADO_FAST=1 acelera tudo (útil para testar a mesa sem esperar)
 const FAST = process.env.CARTEADO_FAST === '1';
 const TURN_LIMIT = FAST ? 4000 : 25000;   // tempo para agir antes do auto-fold
@@ -77,10 +82,25 @@ server.on('upgrade', (req, socket) => {
   socket.on('error', () => { try { socket.destroy(); } catch (e) { } });
 });
 
+/* Proxy de nuvem corta conexão parada (o Render corta perto de 100 s de silêncio)
+   e o navegador não manda ping sozinho. Quem não devolve o pong está morto. */
+const PING_EVERY = 25000;
+setInterval(() => {
+  for (const c of sockets) {
+    if (!c.alive) continue;
+    if (c.awaitingPong) { c.close(); continue; }
+    c.awaitingPong = true;
+    c.frame(0x9, Buffer.alloc(0));
+  }
+}, PING_EVERY).unref();
+
 class Conn {
   constructor(socket, req) {
     this.socket = socket;
     this.host = req.headers.host || null;
+    // atrás de um proxy TLS o socket é http, mas o navegador falou https
+    this.proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || null;
+    this.awaitingPong = false;
     this.id = 'u' + crypto.randomBytes(5).toString('hex');
     this.name = 'Jogador';
     this.room = null;
@@ -122,7 +142,7 @@ class Conn {
 
       if (op === 0x8) { this.close(); return; }
       if (op === 0x9) { this.frame(0xA, payload); continue; }
-      if (op === 0xA) { continue; }
+      if (op === 0xA) { this.awaitingPong = false; continue; }
       if (op === 0x0) { this.frag.push(payload); }
       else { this.frag = [payload]; this.fragOp = op; }
       if (!fin) continue;
@@ -202,7 +222,7 @@ class Room {
     const existing = this.game.byId(conn.id);
     if (existing) { existing.connected = true; existing.name = conn.name; }
     else this.game.addPlayer({ id: conn.id, name: conn.name, avatar: av, chips: START_CHIPS });
-    conn.send({ t: 'joined', youId: conn.id, code: this.code, isHost: conn.id === this.hostId, url: publicUrl(conn.host) });
+    conn.send({ t: 'joined', youId: conn.id, code: this.code, isHost: conn.id === this.hostId, url: publicUrl(conn) });
     this.broadcastLobby();
     if (this.playing) this.broadcastState();
   }
@@ -262,7 +282,7 @@ class Room {
   broadcastLobby() {
     for (const c of this.conns.values()) {
       const payload = this.lobbyPayload(c.id);
-      payload.url = publicUrl(c.host);
+      payload.url = publicUrl(c);
       c.send(payload);
     }
   }
@@ -378,10 +398,15 @@ function lanAddresses() {
   real.sort((a, b) => rank(a) - rank(b));
   return real.concat(virtual);
 }
-function publicUrl(hostHeader) {
+/* Endereço que o convidado deve abrir. Hospedado, é o domínio público;
+   em casa, o IP da rede local — o Host ali seria "localhost", inútil pro celular. */
+function publicUrl(conn) {
+  if (EXTERNAL_URL) return EXTERNAL_URL;
+  const host = conn && conn.host;
+  if (conn && conn.proto && host) return conn.proto + '://' + host;   // atrás de proxy
   const ips = lanAddresses();
   if (ips.length) return `http://${ips[0]}:${PORT}`;
-  return hostHeader ? 'http://' + hostHeader : `http://localhost:${PORT}`;
+  return host ? 'http://' + host : `http://localhost:${PORT}`;
 }
 const log = (...a) => console.log('  ·', ...a);
 
@@ -390,6 +415,14 @@ server.listen(PORT, '0.0.0.0', () => {
   const line = '─'.repeat(46);
   console.log('\n♠ ♥ ♦ ♣  CARTEADO  — servidor no ar');
   console.log(line);
+  if (EXTERNAL_URL) {
+    console.log('  Hospedado em:      ' + EXTERNAL_URL);
+    console.log('  Porta interna:     ' + PORT);
+    console.log('\n  Mande esse endereço para quem for jogar —');
+    console.log('  não precisa estar na mesma rede.');
+    console.log(line);
+    return;
+  }
   console.log('  Neste computador:  http://localhost:' + PORT);
   if (ips.length) {
     console.log('  Na rede local:');

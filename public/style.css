@@ -667,6 +667,33 @@ input[type=range]::-moz-range-thumb {
 .log li { padding: 7px 0; border-bottom: 1px solid rgba(244, 239, 228, .06); color: var(--bone-2); }
 .log li.head { color: var(--brass); font-family: var(--mono); font-size: 11.5px; letter-spacing: .06em; }
 
+/* --- gaveta de combinações --- */
+.help-intro {
+  margin: 0 0 6px;
+  font-size: 12.5px; line-height: 1.45;
+  color: var(--bone-3);
+}
+.ranks { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+.ranks li {
+  /* cartas menores: cinco precisam caber na largura da gaveta */
+  --card-w: 32px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(244, 239, 228, .06);
+}
+.ranks li:last-child { border-bottom: 0; }
+.rank-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.rank-n {
+  font-family: var(--mono); font-size: 11px; font-weight: 600;
+  color: var(--brass); min-width: 15px;
+}
+.rank-name { font-family: var(--display); font-size: 16px; font-weight: 600; }
+.rank-cards { display: flex; gap: 3px; }
+.rank-desc {
+  margin: 8px 0 0 23px;
+  font-size: 11.5px; line-height: 1.45;
+  color: var(--bone-2);
+}
+
 /* --- modal --- */
 .modal {
   position: fixed; inset: 0; z-index: 60;

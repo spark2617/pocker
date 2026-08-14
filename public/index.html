@@ -34,12 +34,12 @@
         <span class="mcard-desc">Até 7 adversários com estilos próprios: o Rocha só entra com mão feita, a Nina blefa no river.</span>
       </button>
       <button class="mcard" id="go-create">
-        <span class="mcard-tag">Rede local</span>
+        <span class="mcard-tag">Com amigos</span>
         <span class="mcard-title">Criar uma mesa</span>
-        <span class="mcard-desc">Abre uma mesa e gera um código. Quem estiver no mesmo Wi-Fi entra pelo navegador.</span>
+        <span class="mcard-desc">Abre uma mesa e gera um código de 4 letras. Quem receber o código senta pelo navegador.</span>
       </button>
       <button class="mcard" id="go-join">
-        <span class="mcard-tag">Rede local</span>
+        <span class="mcard-tag">Com amigos</span>
         <span class="mcard-title">Entrar com código</span>
         <span class="mcard-desc">Já tem o código de quem criou a mesa? Digite e sente.</span>
       </button>
@@ -87,7 +87,7 @@
       <label for="inp-code">Código da mesa</label>
       <input id="inp-code" class="code-input" maxlength="4" placeholder="AB12" autocomplete="off" spellcheck="false">
     </div>
-    <p class="hint">O código aparece na tela de quem criou a mesa. Vocês precisam estar na mesma rede.</p>
+    <p class="hint">O código aparece na tela de quem criou a mesa. Peça para quem abriu.</p>
     <button class="primary big" id="do-join">Entrar</button>
     <p class="err" id="join-err" hidden></p>
   </div>
@@ -125,6 +125,7 @@
     </div>
     <div class="hud-right">
       <button class="icon-btn" id="btn-sound" title="Som" aria-label="Alternar som">♪</button>
+      <button class="icon-btn" id="btn-help" title="Combinações" aria-label="Combinações do poker">?</button>
       <button class="icon-btn" id="btn-hist" title="Histórico" aria-label="Histórico da mão">☰</button>
     </div>
   </header>
@@ -173,6 +174,15 @@
       <button class="icon-btn" id="drawer-close" aria-label="Fechar">✕</button>
     </div>
     <ol class="log" id="log"></ol>
+  </aside>
+
+  <aside class="drawer" id="drawer-help" hidden>
+    <div class="drawer-head">
+      <strong>Combinações</strong>
+      <button class="icon-btn" id="help-close" aria-label="Fechar">✕</button>
+    </div>
+    <p class="help-intro">Da mais forte para a mais fraca. Vale a melhor mão de cinco cartas entre as suas duas e as cinco da mesa.</p>
+    <ol class="ranks" id="ranks"></ol>
   </aside>
 
   <div class="modal" id="modal" hidden>

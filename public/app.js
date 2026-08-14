@@ -128,7 +128,7 @@
   if (!location.host || location.protocol === 'file:') {
     const w = $('#net-warn');
     w.hidden = false;
-    w.textContent = 'O modo em rede precisa do servidor: abra a pasta no terminal, rode "node server.js" e acesse o endereço que ele mostrar. Abrir o arquivo direto no navegador só permite jogar contra a IA.';
+    w.textContent = 'Jogar com amigos precisa do servidor: abra a pasta no terminal, rode "npm start" e acesse o endereço que ele mostrar. Abrir o arquivo direto no navegador só permite jogar contra a IA.';
   }
 
   /* ============================================================
@@ -604,8 +604,61 @@
       ol.appendChild(li);
     });
   }
-  $('#btn-hist').addEventListener('click', () => { $('#drawer').hidden = false; });
-  $('#drawer-close').addEventListener('click', () => { $('#drawer').hidden = true; });
+  $('#btn-hist').addEventListener('click', () => { closeDrawers(); $('#drawer').hidden = false; });
+  $('#drawer-close').addEventListener('click', closeDrawers);
+
+  /* ---------- combinações (tutorial) ---------- */
+  // carta = valor * 4 + naipe, com naipe 0=♠ 1=♥ 2=♦ 3=♣ e valor 0='2' … 12='A'
+  const K = (valor, naipe) => valor * 4 + naipe;
+  const RANKINGS = [
+    { name: 'Royal flush', cards: [K(12, 0), K(11, 0), K(10, 0), K(9, 0), K(8, 0)],
+      desc: 'A sequência A-K-Q-J-10 inteira no mesmo naipe. Não existe mão melhor.' },
+    { name: 'Straight flush', cards: [K(7, 1), K(6, 1), K(5, 1), K(4, 1), K(3, 1)],
+      desc: 'Cinco valores seguidos, todos do mesmo naipe.' },
+    { name: 'Quadra', cards: [K(10, 0), K(10, 1), K(10, 2), K(10, 3), K(5, 0)],
+      desc: 'As quatro cartas de um mesmo valor. A quinta é só o kicker.' },
+    { name: 'Full house', cards: [K(9, 0), K(9, 1), K(9, 2), K(2, 3), K(2, 0)],
+      desc: 'Uma trinca mais um par. Entre dois full houses, ganha a trinca mais alta.' },
+    { name: 'Flush', cards: [K(12, 2), K(9, 2), K(6, 2), K(3, 2), K(1, 2)],
+      desc: 'Cinco cartas do mesmo naipe, em qualquer ordem. Desempata pela mais alta.' },
+    { name: 'Sequência', cards: [K(7, 0), K(6, 1), K(5, 2), K(4, 3), K(3, 0)],
+      desc: 'Cinco valores seguidos, naipes misturados. O ás também vale como 1 no A-2-3-4-5.' },
+    { name: 'Trinca', cards: [K(6, 0), K(6, 1), K(6, 2), K(11, 3), K(0, 0)],
+      desc: 'Três cartas do mesmo valor.' },
+    { name: 'Dois pares', cards: [K(12, 0), K(12, 1), K(4, 2), K(4, 3), K(10, 0)],
+      desc: 'Dois pares diferentes. Desempata pelo par mais alto, depois pelo kicker.' },
+    { name: 'Um par', cards: [K(8, 0), K(8, 1), K(12, 2), K(5, 3), K(2, 0)],
+      desc: 'Duas cartas do mesmo valor.' },
+    { name: 'Carta alta', cards: [K(12, 0), K(10, 1), K(7, 2), K(3, 3), K(0, 0)],
+      desc: 'Nenhuma combinação fechou: vale a carta mais alta da mão.' }
+  ];
+
+  let ranksBuilt = false;
+  function buildRanks() {
+    if (ranksBuilt) return;
+    ranksBuilt = true;
+    const ol = $('#ranks');
+    RANKINGS.forEach((r, i) => {
+      const li = document.createElement('li');
+      const head = document.createElement('div');
+      head.className = 'rank-head';
+      head.innerHTML = '<span class="rank-n"></span><span class="rank-name"></span>';
+      $('.rank-n', head).textContent = i + 1;
+      $('.rank-name', head).textContent = r.name;
+      const cards = document.createElement('div');
+      cards.className = 'rank-cards';
+      r.cards.forEach(c => cards.appendChild(cardEl(c)));
+      const desc = document.createElement('p');
+      desc.className = 'rank-desc';
+      desc.textContent = r.desc;
+      li.append(head, cards, desc);
+      ol.appendChild(li);
+    });
+  }
+  // as duas gavetas ocupam o mesmo canto: só uma por vez
+  function closeDrawers() { $('#drawer').hidden = true; $('#drawer-help').hidden = true; }
+  $('#btn-help').addEventListener('click', () => { buildRanks(); closeDrawers(); $('#drawer-help').hidden = false; });
+  $('#help-close').addEventListener('click', closeDrawers);
   $('#btn-sound').addEventListener('click', e => {
     Sound.on = !Sound.on;
     localStorage.setItem('carteado.som', Sound.on ? '1' : '0');
@@ -684,6 +737,10 @@
 
   /* ---------- atalhos de teclado ---------- */
   document.addEventListener('keydown', e => {
+    // gaveta aberta cobre a mesa: Escape fecha antes de qualquer outro atalho
+    if (e.key === 'Escape' && !($('#drawer').hidden && $('#drawer-help').hidden)) {
+      closeDrawers(); return;
+    }
     if (!S || !S.you || !S.you.isTurn) return;
     if (e.target.matches('input')) return;
     const L = S.you.legal; if (!L) return;
