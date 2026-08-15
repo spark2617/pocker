@@ -137,6 +137,7 @@
   function startLocal() {
     mode = 'local';
     myId = 'eu';
+    $('#btn-chat').hidden = true;       // não há com quem conversar contra bots
     readName();
     const speed = setup.speed;
     ctrl = new P.Controller({
@@ -165,6 +166,19 @@
   function wsUrl() {
     return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
   }
+
+  // Identidade do jogador entre conexões: é o que devolve a mesma cadeira e as
+  // mesmas fichas depois de uma queda de sinal ou da tela do celular apagar.
+  function myToken() {
+    let t = localStorage.getItem('carteado.token');
+    if (!/^[a-f0-9]{24}$/.test(t || '')) {
+      const b = new Uint8Array(12);
+      (window.crypto || window.msCrypto).getRandomValues(b);
+      t = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('carteado.token', t);
+    }
+    return t;
+  }
   function connect(onReady, onFail) {
     if (!location.host) { onFail && onFail('Sem servidor. Rode "node server.js" e abra pelo endereço indicado.'); return; }
     if (ws && ws.readyState === 1) { onReady(); return; }
@@ -174,7 +188,8 @@
     ws.addEventListener('open', onReady);
     ws.addEventListener('message', e => handleServer(JSON.parse(e.data)));
     ws.addEventListener('close', () => {
-      if (mode === 'online') openModal('Conexão perdida', 'O servidor da mesa não responde mais.',
+      if (mode === 'online' && onlineRoom) reconectar();
+      else if (mode === 'online') openModal('Conexão perdida', 'O servidor da mesa não responde mais.',
         [{ label: 'Voltar ao menu', primary: true, act: toMenu }]);
       else if (browsing) {
         browsing = false;
@@ -188,8 +203,40 @@
   const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
   function createRoom() {
-    connect(() => { mode = 'online'; send({ t: 'create', name: myName }); },
+    connect(() => { mode = 'online'; send({ t: 'create', name: myName, token: myToken() }); },
       msg => { const w = $('#net-warn'); w.hidden = false; w.textContent = msg; });
+  }
+
+  /* ---------- reconexão automática ---------- */
+  let reconnectTimer = null, tentativas = 0, reconectando = false;
+
+  function reconectar() {
+    if (reconnectTimer || mode !== 'online' || !onlineRoom) return;
+    tentativas++;
+    if (tentativas > 10) {
+      pararReconexao();
+      openModal('Conexão perdida', 'Tentamos voltar para a mesa e não conseguimos.',
+        [{ label: 'Voltar ao menu', primary: true, act: toMenu }]);
+      return;
+    }
+    reconectando = true;
+    const bar = $('#netbar');
+    bar.hidden = false;
+    bar.textContent = 'Reconectando… (' + tentativas + ')';
+    // espaça as tentativas: servidor hibernando pode demorar para acordar
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      ws = null;                     // força socket novo
+      connect(() => send({ t: 'join', code: onlineRoom, name: myName, token: myToken() }),
+        () => { /* o 'close' agenda a próxima */ });
+    }, Math.min(5000, 400 * tentativas));
+  }
+
+  function pararReconexao() {
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    tentativas = 0;
+    reconectando = false;
+    $('#netbar').hidden = true;
   }
   $('#do-join').addEventListener('click', () => {
     const code = ($('#inp-code').value || '').trim().toUpperCase();
@@ -197,7 +244,7 @@
     err.hidden = true;
     if (code.length < 3) { err.hidden = false; err.textContent = 'Digite o código completo da mesa.'; return; }
     readName();
-    connect(() => { mode = 'online'; send({ t: 'join', code, name: myName }); },
+    connect(() => { mode = 'online'; send({ t: 'join', code, name: myName, token: myToken() }); },
       msg => { err.hidden = false; err.textContent = msg; });
   });
   $('#add-bot').addEventListener('click', () => send({ t: 'addBot' }));
@@ -239,7 +286,7 @@
   function sentar(code) {
     $('#tables-err').hidden = true;
     mode = 'online';
-    send({ t: 'join', code, name: myName });
+    send({ t: 'join', code, name: myName, token: myToken() });
   }
 
   function renderHall(m) {
@@ -300,10 +347,22 @@
 
   function handleServer(m) {
     if (m.t === 'joined') {
+      const voltando = reconectando;
       myId = m.youId; isHost = m.isHost; onlineRoom = m.code; browsing = false;
+      pararReconexao();
+      $('#btn-chat').hidden = false;      // conversa só existe em mesa de gente
       $('#lobby-code').textContent = m.code;
       $('#lobby-url').textContent = m.url || location.host;
-      show('screen-lobby');
+      // quem estava reconectando volta direto para onde estava, sem passar
+      // pelo lobby: o próximo 'state' ou 'lobby' recoloca a tela certa
+      if (!voltando) show('screen-lobby');
+      if (voltando && m.voltou) flash('De volta à mesa.');
+    } else if (m.t === 'chat') {
+      addChat(m.msg);
+    } else if (m.t === 'chatlog') {
+      $('#chat-log').innerHTML = '';
+      m.msgs.forEach(addChat);
+      marcarChatLido();
     } else if (m.t === 'lobby') {
       isHost = m.isHost;
       renderLobby(m);
@@ -316,7 +375,13 @@
       renderHall(m);
     } else if (m.t === 'error') {
       const err = $('#join-err');
-      if ($('#screen-join').classList.contains('is-active')) { err.hidden = false; err.textContent = m.msg; }
+      if (reconectando) {
+        // a mesa não existe mais: não adianta insistir
+        pararReconexao();
+        onlineRoom = null;
+        openModal('A mesa acabou', m.msg,
+          [{ label: 'Voltar ao menu', primary: true, act: toMenu }]);
+      } else if ($('#screen-join').classList.contains('is-active')) { err.hidden = false; err.textContent = m.msg; }
       else if ($('#screen-tables').classList.contains('is-active')) {
         const e2 = $('#tables-err'); e2.hidden = false; e2.textContent = m.msg;
       } else openModal('Ops', m.msg, [{ label: 'Entendi', primary: true }]);
@@ -352,6 +417,12 @@
 
   function toMenu() {
     closeModal();
+    closeDrawers();
+    pararReconexao();
+    onlineRoom = null;
+    $('#chat-log').innerHTML = '';
+    $('#chat-vazio').hidden = false;
+    marcarChatLido();
     if (ctrl) { ctrl.stop(); ctrl = null; }
     if (ws) { try { send({ t: 'leave' }); ws.close(); } catch (e) { } ws = null; }
     mode = null; S = null; browsing = false;
@@ -761,8 +832,59 @@
       ol.appendChild(li);
     });
   }
-  // as duas gavetas ocupam o mesmo canto: só uma por vez
-  function closeDrawers() { $('#drawer').hidden = true; $('#drawer-help').hidden = true; }
+  /* ---------- conversa da mesa ---------- */
+  let chatNaoLidas = 0;
+
+  function addChat(msg) {
+    const ol = $('#chat-log');
+    const li = document.createElement('li');
+    if (msg.from === myId) li.className = 'mine';
+    li.innerHTML = '<span class="chat-who"></span><span class="chat-text"></span>';
+    $('.chat-who', li).textContent = msg.from === myId ? 'você' : (msg.avatar + ' ' + msg.name);
+    $('.chat-text', li).textContent = msg.text;
+    ol.appendChild(li);
+    while (ol.children.length > 60) ol.removeChild(ol.firstChild);
+    ol.scrollTop = ol.scrollHeight;
+    $('#chat-vazio').hidden = true;
+
+    if ($('#drawer-chat').hidden && msg.from !== myId) {
+      chatNaoLidas++;
+      const b = $('#chat-badge');
+      b.hidden = false;
+      b.textContent = chatNaoLidas > 9 ? '9+' : String(chatNaoLidas);
+    }
+  }
+
+  function marcarChatLido() {
+    chatNaoLidas = 0;
+    $('#chat-badge').hidden = true;
+  }
+
+  $('#btn-chat').addEventListener('click', () => {
+    closeDrawers();
+    $('#drawer-chat').hidden = false;
+    marcarChatLido();
+    const ol = $('#chat-log');
+    ol.scrollTop = ol.scrollHeight;
+    $('#chat-input').focus();
+  });
+  $('#chat-close').addEventListener('click', closeDrawers);
+  $('#chat-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const inp = $('#chat-input');
+    const text = inp.value.trim();
+    if (!text) return;
+    send({ t: 'chat', text });
+    inp.value = '';
+    inp.focus();
+  });
+
+  // as gavetas ocupam o mesmo canto: só uma por vez
+  function closeDrawers() {
+    $('#drawer').hidden = true;
+    $('#drawer-help').hidden = true;
+    $('#drawer-chat').hidden = true;
+  }
   $('#btn-help').addEventListener('click', () => { buildRanks(); closeDrawers(); $('#drawer-help').hidden = false; });
   $('#help-close').addEventListener('click', closeDrawers);
   $('#btn-sound').addEventListener('click', e => {
@@ -844,7 +966,7 @@
   /* ---------- atalhos de teclado ---------- */
   document.addEventListener('keydown', e => {
     // gaveta aberta cobre a mesa: Escape fecha antes de qualquer outro atalho
-    if (e.key === 'Escape' && !($('#drawer').hidden && $('#drawer-help').hidden)) {
+    if (e.key === 'Escape' && !($('#drawer').hidden && $('#drawer-help').hidden && $('#drawer-chat').hidden)) {
       closeDrawers(); return;
     }
     if (!S || !S.you || !S.you.isTurn) return;

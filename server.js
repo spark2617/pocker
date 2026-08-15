@@ -105,6 +105,9 @@ class Conn {
     this.proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || null;
     this.awaitingPong = false;
     this.browsing = false;       // está olhando a lista de mesas do saguão
+    this.lastChat = 0;
+    // id provisório: o cliente troca por um vindo do token dele, para que uma
+    // queda de sinal não custe a cadeira nem as fichas
     this.id = 'u' + crypto.randomBytes(5).toString('hex');
     this.name = 'Jogador';
     this.room = null;
@@ -204,6 +207,7 @@ class Room {
     this.conns = new Map();      // id -> Conn (só humanos)
     this.playing = false;
     this.botSeq = 0;
+    this.chat = [];              // últimas falas, para quem chega no meio
     this.ctrl = new Poker.Controller({
       smallBlind: SMALL_BLIND,
       bigBlind: BIG_BLIND,
@@ -219,17 +223,46 @@ class Room {
   get game() { return this.ctrl.game; }
 
   addHuman(conn) {
+    // Mesmo token já sentado: é reconexão (ou outra aba). A conexão velha sai
+    // sem levar a cadeira junto — por isso o room dela cai antes do close.
+    const antigo = this.conns.get(conn.id);
+    if (antigo && antigo !== conn) {
+      antigo.room = null;
+      antigo.send({ t: 'kicked', msg: 'Esta mesa foi aberta em outra janela.' });
+      antigo.close();
+    }
+
     conn.room = this.code;
     conn.browsing = false;       // sentou: não precisa mais da lista do saguão
     this.conns.set(conn.id, conn);
     const taken = this.game.players.map(p => p.avatar);
     const av = AVATARS.find(a => !taken.includes(a)) || '🙂';
     const existing = this.game.byId(conn.id);
-    if (existing) { existing.connected = true; existing.name = conn.name; }
-    else this.game.addPlayer({ id: conn.id, name: conn.name, avatar: av, chips: START_CHIPS });
-    conn.send({ t: 'joined', youId: conn.id, code: this.code, isHost: conn.id === this.hostId, url: publicUrl(conn) });
+    if (existing) {
+      // voltou: retoma a cadeira e as fichas, e volta a ser distribuído
+      existing.connected = true;
+      existing.name = conn.name;
+      existing.sittingOut = false;
+    } else {
+      this.game.addPlayer({ id: conn.id, name: conn.name, avatar: av, chips: START_CHIPS });
+    }
+    conn.send({
+      t: 'joined', youId: conn.id, code: this.code,
+      isHost: conn.id === this.hostId, url: publicUrl(conn),
+      voltou: !!existing
+    });
+    if (this.chat.length) conn.send({ t: 'chatlog', msgs: this.chat });
     this.broadcastLobby();
     if (this.playing) this.broadcastState();
+  }
+
+  /* ---- conversa da mesa ---- */
+  say(conn, text) {
+    const p = this.game.byId(conn.id);
+    const msg = { from: conn.id, name: conn.name, avatar: p ? p.avatar : '🙂', text };
+    this.chat.push(msg);
+    if (this.chat.length > 40) this.chat.shift();
+    for (const c of this.conns.values()) c.send({ t: 'chat', msg });
   }
 
   addBot() {
@@ -372,7 +405,15 @@ function onMessage(conn, m) {
   if (!m || typeof m.t !== 'string') return;
   const clean = s => String(s == null ? '' : s).replace(/[<>]/g, '').trim().slice(0, 14);
 
+  // O token vem do localStorage do navegador e é a identidade do jogador:
+  // é ele que devolve a mesma cadeira depois de uma queda de conexão.
+  const adotaToken = () => {
+    const t = String(m.token || '');
+    if (/^[a-f0-9]{16,40}$/.test(t)) conn.id = 'u' + t;
+  };
+
   if (m.t === 'create') {
+    adotaToken();
     conn.name = clean(m.name) || 'Anfitrião';
     const room = new Room(newCode(), conn);
     rooms.set(room.code, room);
@@ -395,7 +436,12 @@ function onMessage(conn, m) {
     const code = String(m.code || '').toUpperCase().trim();
     const room = rooms.get(code);
     if (!room) return conn.send({ t: 'error', msg: 'Não achamos essa mesa. Confira o código.' });
-    if (room.game.players.length >= MAX_SEATS) return conn.send({ t: 'error', msg: 'A mesa está cheia (8 lugares).' });
+    adotaToken();
+    // quem já tem cadeira lá dentro está voltando: a mesa cheia não o barra
+    const voltando = !!room.game.byId(conn.id);
+    if (!voltando && room.game.players.length >= MAX_SEATS) {
+      return conn.send({ t: 'error', msg: 'A mesa está cheia (8 lugares).' });
+    }
     conn.name = clean(m.name) || 'Jogador';
     room.addHuman(conn);
     log(`${conn.name} entrou na mesa ${code}`);
@@ -425,6 +471,17 @@ function onMessage(conn, m) {
     if (!r.ok) conn.send({ t: 'error', msg: r.error });
     return;
   }
+  if (m.t === 'chat') {
+    const text = String(m.text == null ? '' : m.text)
+      .replace(/[\u0000-\u001f\u007f]/g, ' ')   // sem controle nem quebra de linha
+      .replace(/\s+/g, ' ').trim().slice(0, 140);
+    if (!text) return;
+    const agora = Date.now();
+    if (agora - conn.lastChat < 700) return;    // anti-flood
+    conn.lastChat = agora;
+    room.say(conn, text);
+    return;
+  }
   if (m.t === 'leave') { leave(conn); return; }
 }
 
@@ -435,6 +492,9 @@ function leave(conn) {
   const room = rooms.get(conn.room);
   conn.room = null;
   if (!room) return;
+  // Se este conn já foi trocado por uma reconexão com o mesmo token, o socket
+  // velho fechando não pode derrubar a cadeira que a conexão nova ocupou.
+  if (room.conns.get(conn.id) !== conn) return;
   room.removePlayer(conn.id);
   log(`${conn.name} saiu da mesa ${room.code}`);
   if (room.conns.size === 0) room.destroy();

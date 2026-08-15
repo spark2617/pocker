@@ -151,6 +151,7 @@
 
 <!-- ========== MESA ========== -->
 <section class="screen table-screen" id="screen-table">
+  <div class="netbar" id="netbar" hidden>Reconectando…</div>
   <header class="hud">
     <button class="icon-btn" id="btn-exit" title="Sair da mesa" aria-label="Sair da mesa">←</button>
     <div class="hud-info">
@@ -159,6 +160,9 @@
     </div>
     <div class="hud-right">
       <button class="icon-btn" id="btn-sound" title="Som" aria-label="Alternar som">♪</button>
+      <button class="icon-btn" id="btn-chat" title="Conversa" aria-label="Conversa da mesa" hidden>
+        💬<span class="badge-n" id="chat-badge" hidden></span>
+      </button>
       <button class="icon-btn" id="btn-help" title="Combinações" aria-label="Combinações do poker">?</button>
       <button class="icon-btn" id="btn-hist" title="Histórico" aria-label="Histórico da mão">☰</button>
     </div>
@@ -208,6 +212,19 @@
       <button class="icon-btn" id="drawer-close" aria-label="Fechar">✕</button>
     </div>
     <ol class="log" id="log"></ol>
+  </aside>
+
+  <aside class="drawer" id="drawer-chat" hidden>
+    <div class="drawer-head">
+      <strong>Conversa</strong>
+      <button class="icon-btn" id="chat-close" aria-label="Fechar">✕</button>
+    </div>
+    <ol class="chat-log" id="chat-log"></ol>
+    <p class="hint chat-vazio" id="chat-vazio">Ninguém falou nada ainda. Quebre o gelo.</p>
+    <form class="chat-form" id="chat-form" autocomplete="off">
+      <input id="chat-input" maxlength="140" placeholder="Escreva algo…" aria-label="Mensagem">
+      <button class="chat-send" type="submit" aria-label="Enviar">➤</button>
+    </form>
   </aside>
 
   <aside class="drawer" id="drawer-help" hidden>
