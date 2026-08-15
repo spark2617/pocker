@@ -416,6 +416,9 @@ input:focus { border-color: var(--brass); outline: none; }
   display: flex; flex-direction: column; align-items: center;
   gap: 12px;
   pointer-events: none;
+  /* o board é a informação que todo mundo precisa ler: fica por cima da
+     tralha dos assentos. O herói (z-index 5) ainda vence, como deve ser. */
+  z-index: 2;
 }
 
 /* --- pote: pilha física de fichas (elemento assinatura) --- */
@@ -456,8 +459,17 @@ input:focus { border-color: var(--brass); outline: none; }
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), 0 0 0 1px rgba(0, 0, 0, .22);
 }
 
-/* --- cartas comunitárias --- */
+/* --- cartas comunitárias ---
+   As cinco cartas dividem a largura do feltro com os assentos laterais, que
+   ficam presos a 50px de cada borda. Em tela estreita elas precisam encolher,
+   senão invadem a faixa dos assentos. */
 .board { display: flex; gap: 6px; min-height: calc(var(--card-w) * 1.42); }
+@media (max-width: 430px) { .board { --card-w: 32px; gap: 4px; } }
+@media (max-width: 360px) {
+  /* aqui a carta sozinha já não basta: o assento também cede espaço */
+  :root { --seat-w: 78px; }
+  .board { --card-w: 24px; gap: 3px; }
+}
 
 /* --- carta --- */
 .card {
@@ -518,7 +530,8 @@ input:focus { border-color: var(--brass); outline: none; }
 /* nos assentos de cima a placa fica por fora e as cartas apontam para o centro */
 .seat.top { flex-direction: column-reverse; }
 .seat-cards { display: flex; gap: 3px; height: calc(var(--card-w) * 1.42); }
-.seat.hero { --card-w: 62px; width: 128px; z-index: 5; }
+/* --seat-w junto com width: é ele que alimenta o clamp da borda e o balão */
+.seat.hero { --card-w: 62px; --seat-w: 128px; width: 128px; z-index: 5; }
 .seat.hero .seat-cards { gap: 5px; }
 
 .plaque {
@@ -592,7 +605,9 @@ input:focus { border-color: var(--brass); outline: none; }
 .seat.hero.b-up .seat-bet { bottom: calc(100% + 8px); }
 
 .tell {
-  max-width: 150px;
+  /* Nunca mais largo que o próprio assento: com 150px fixos o balão
+     transbordava 29px de cada lado e cobria as cartas da mesa. */
+  max-width: var(--seat-w);
   text-align: center;
   padding: 4px 9px;
   background: var(--bone);
