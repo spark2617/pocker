@@ -43,6 +43,11 @@
         <span class="mcard-title">Entrar com código</span>
         <span class="mcard-desc">Já tem o código de quem criou a mesa? Digite e sente.</span>
       </button>
+      <button class="mcard" id="go-tables">
+        <span class="mcard-tag">Saguão</span>
+        <span class="mcard-title">Mesas abertas</span>
+        <span class="mcard-desc">Veja quem está online agora e sente em qualquer mesa com lugar vago.</span>
+      </button>
     </div>
     <p class="net-warn" id="net-warn" hidden></p>
   </div>
@@ -90,6 +95,35 @@
     <p class="hint">O código aparece na tela de quem criou a mesa. Peça para quem abriu.</p>
     <button class="primary big" id="do-join">Entrar</button>
     <p class="err" id="join-err" hidden></p>
+  </div>
+</section>
+
+<!-- ========== SAGUÃO: MESAS ABERTAS + QUEM ESTÁ ONLINE ========== -->
+<section class="screen" id="screen-tables">
+  <div class="menu-wrap narrow">
+    <button class="back" id="tables-back">← Voltar</button>
+    <h2 class="page-title">Saguão</h2>
+
+    <div class="hall-tabs" role="tablist">
+      <button class="hall-tab on" id="tab-btn-mesas" data-tab="mesas" role="tab" aria-selected="true">
+        Mesas <span class="hall-count" id="count-mesas">0</span>
+      </button>
+      <button class="hall-tab" id="tab-btn-online" data-tab="online" role="tab" aria-selected="false">
+        Online <span class="hall-count" id="count-online">0</span>
+      </button>
+    </div>
+
+    <div id="pane-mesas">
+      <ul class="table-list" id="table-list"></ul>
+      <p class="hint hall-empty" id="tables-empty" hidden>Nenhuma mesa aberta agora. Crie a sua — ela aparece aqui na hora para os outros.</p>
+    </div>
+
+    <div id="pane-online" hidden>
+      <ul class="online-list" id="online-list"></ul>
+      <p class="hint hall-empty" id="online-empty" hidden>Ninguém por aqui além de você.</p>
+    </div>
+
+    <p class="err" id="tables-err" hidden></p>
   </div>
 </section>
 

@@ -168,12 +168,20 @@
   function connect(onReady, onFail) {
     if (!location.host) { onFail && onFail('Sem servidor. Rode "node server.js" e abra pelo endereço indicado.'); return; }
     if (ws && ws.readyState === 1) { onReady(); return; }
+    // já está conectando: pega carona, em vez de abrir um segundo socket
+    if (ws && ws.readyState === 0) { ws.addEventListener('open', onReady, { once: true }); return; }
     ws = new WebSocket(wsUrl());
     ws.addEventListener('open', onReady);
     ws.addEventListener('message', e => handleServer(JSON.parse(e.data)));
     ws.addEventListener('close', () => {
       if (mode === 'online') openModal('Conexão perdida', 'O servidor da mesa não responde mais.',
         [{ label: 'Voltar ao menu', primary: true, act: toMenu }]);
+      else if (browsing) {
+        browsing = false;
+        const e2 = $('#tables-err');
+        e2.hidden = false;
+        e2.textContent = 'Perdemos contato com o servidor. Volte e entre de novo.';
+      }
     });
     ws.addEventListener('error', () => onFail && onFail('Não foi possível falar com o servidor.'));
   }
@@ -196,9 +204,103 @@
   $('#start-online').addEventListener('click', () => send({ t: 'start' }));
   $('#leave-lobby').addEventListener('click', toMenu);
 
+  /* ---------- saguão: mesas abertas + quem está online ---------- */
+  let browsing = false;
+
+  $('#go-tables').addEventListener('click', () => {
+    readName();
+    const err = $('#tables-err');
+    err.hidden = true;
+    connect(() => {
+      browsing = true;
+      send({ t: 'browse', name: myName });
+      show('screen-tables');
+    }, msg => { show('screen-tables'); err.hidden = false; err.textContent = msg; });
+  });
+
+  $('#tables-back').addEventListener('click', () => {
+    if (browsing) { send({ t: 'unbrowse' }); browsing = false; }
+    show('screen-menu');
+  });
+
+  $$('.hall-tab').forEach(b => b.addEventListener('click', () => {
+    const alvo = b.dataset.tab;
+    $$('.hall-tab').forEach(x => {
+      const on = x === b;
+      x.classList.toggle('on', on);
+      x.setAttribute('aria-selected', String(on));
+    });
+    $('#pane-mesas').hidden = alvo !== 'mesas';
+    $('#pane-online').hidden = alvo !== 'online';
+  }));
+
+  // 'browsing' só cai quando o servidor confirma o assento: se a mesa encheu
+  // no meio do caminho, o erro volta e a lista continua viva.
+  function sentar(code) {
+    $('#tables-err').hidden = true;
+    mode = 'online';
+    send({ t: 'join', code, name: myName });
+  }
+
+  function renderHall(m) {
+    $('#count-mesas').textContent = m.mesas.length;
+    $('#count-online').textContent = m.total;
+
+    const ul = $('#table-list');
+    ul.innerHTML = '';
+    m.mesas.forEach(t => {
+      const li = document.createElement('li');
+      li.className = 'table-row';
+      li.innerHTML =
+        '<span class="table-code"></span>' +
+        '<span class="table-meta"><span class="table-host"></span><span class="table-sub"></span></span>';
+      $('.table-code', li).textContent = t.code;
+      $('.table-host', li).textContent = 'Mesa de ' + t.host;
+
+      const gente = t.humans + (t.humans === 1 ? ' jogador' : ' jogadores');
+      const bots = t.bots ? ' · ' + t.bots + (t.bots === 1 ? ' bot' : ' bots') : '';
+      $('.table-sub', li).textContent = gente + bots + ' · ' + t.seats + '/8 lugares';
+
+      if (t.full) {
+        const tag = document.createElement('span');
+        tag.className = 'table-tag';
+        tag.textContent = 'Cheia';
+        li.appendChild(tag);
+      } else {
+        // dá para sentar numa mesa já rolando: entra valendo na próxima mão
+        const b = document.createElement('button');
+        b.className = 'table-sit';
+        b.textContent = t.playing ? 'Assistir' : 'Sentar';
+        b.addEventListener('click', () => sentar(t.code));
+        if (t.playing) {
+          const tag = document.createElement('span');
+          tag.className = 'table-tag live';
+          tag.textContent = 'Em jogo';
+          li.appendChild(tag);
+        }
+        li.appendChild(b);
+      }
+      ul.appendChild(li);
+    });
+    $('#tables-empty').hidden = m.mesas.length > 0;
+
+    const ol = $('#online-list');
+    ol.innerHTML = '';
+    m.online.forEach(p => {
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="online-dot"></span><span class="online-name"></span><span class="online-where"></span>';
+      const nome = $('.online-name', li);
+      nome.textContent = p.name;
+      if (p.name === myName) nome.classList.add('me');
+      $('.online-where', li).textContent = p.at ? 'mesa ' + p.at : 'no saguão';
+      ol.appendChild(li);
+    });
+    $('#online-empty').hidden = m.online.length > 0;
+  }
+
   function handleServer(m) {
     if (m.t === 'joined') {
-      myId = m.youId; isHost = m.isHost; onlineRoom = m.code;
+      myId = m.youId; isHost = m.isHost; onlineRoom = m.code; browsing = false;
       $('#lobby-code').textContent = m.code;
       $('#lobby-url').textContent = m.url || location.host;
       show('screen-lobby');
@@ -210,10 +312,14 @@
       if (!$('#screen-table').classList.contains('is-active')) { show('screen-table'); lastHand = -1; }
       turnDeadline = m.deadline || 0;
       paint(m.state);
+    } else if (m.t === 'hall') {
+      renderHall(m);
     } else if (m.t === 'error') {
       const err = $('#join-err');
       if ($('#screen-join').classList.contains('is-active')) { err.hidden = false; err.textContent = m.msg; }
-      else openModal('Ops', m.msg, [{ label: 'Entendi', primary: true }]);
+      else if ($('#screen-tables').classList.contains('is-active')) {
+        const e2 = $('#tables-err'); e2.hidden = false; e2.textContent = m.msg;
+      } else openModal('Ops', m.msg, [{ label: 'Entendi', primary: true }]);
     } else if (m.t === 'kicked') {
       openModal('Você saiu da mesa', m.msg || 'O anfitrião encerrou a mesa.',
         [{ label: 'Voltar ao menu', primary: true, act: toMenu }]);
@@ -248,7 +354,7 @@
     closeModal();
     if (ctrl) { ctrl.stop(); ctrl = null; }
     if (ws) { try { send({ t: 'leave' }); ws.close(); } catch (e) { } ws = null; }
-    mode = null; S = null;
+    mode = null; S = null; browsing = false;
     show('screen-menu');
   }
   $('#btn-exit').addEventListener('click', () => {

@@ -272,6 +272,84 @@ input:focus { border-color: var(--brass); outline: none; }
 .lobby-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .lobby-actions .primary { margin: 0; }
 
+/* ---------- saguão: mesas abertas e quem está online ---------- */
+.hall-tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+.hall-tab {
+  flex: 1;
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  color: var(--bone-2);
+  font-size: 14px; font-weight: 500;
+  transition: all .15s;
+}
+.hall-tab.on { background: var(--brass); border-color: var(--brass); color: #241B04; font-weight: 600; }
+.hall-count {
+  font-family: var(--mono); font-size: 11px;
+  padding: 1px 6px; border-radius: 20px;
+  background: rgba(244, 239, 228, .1);
+}
+.hall-tab.on .hall-count { background: rgba(36, 27, 4, .18); }
+.hall-empty { margin: 4px 0 0; }
+
+.table-list, .online-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+
+.table-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 13px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.table-code {
+  font-family: var(--mono); font-size: 19px; font-weight: 600;
+  letter-spacing: .12em;
+  color: var(--brass-hi);
+  flex: none;
+}
+.table-meta { flex: 1; min-width: 0; }
+.table-host {
+  display: block; font-size: 13.5px; font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.table-sub { display: block; font-size: 11.5px; color: var(--bone-3); margin-top: 2px; }
+.table-sit {
+  flex: none;
+  padding: 9px 15px;
+  border: 1px solid var(--brass);
+  border-radius: 10px;
+  background: linear-gradient(175deg, var(--brass-hi), var(--brass));
+  color: #241B04;
+  font-size: 13px; font-weight: 600;
+}
+.table-sit[disabled] { opacity: .32; pointer-events: none; }
+.table-tag {
+  flex: none;
+  font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--bone-3);
+}
+.table-tag.live { color: var(--sage); }
+
+.online-list li {
+  display: flex; align-items: center; gap: 11px;
+  padding: 11px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.online-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: none;
+  background: var(--sage);
+  box-shadow: 0 0 0 3px rgba(110, 148, 129, .18);
+}
+.online-name {
+  flex: 1; min-width: 0; font-size: 14px; font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.online-name.me { color: var(--brass-hi); }
+.online-where { flex: none; font-size: 11px; color: var(--bone-3); font-family: var(--mono); }
+
 /* ============================================================
    MESA
    ============================================================ */

@@ -79,6 +79,9 @@ server.on('upgrade', (req, socket) => {
   const conn = new Conn(socket, req);
   sockets.add(conn);
   socket.on('close', () => { sockets.delete(conn); onClose(conn); });
+  // Socket vindo do 'upgrade' fica meio-aberto: o FIN do cliente só dispara
+  // 'end'. Sem destruir aqui, 'close' nunca vem e a mesa segura um fantasma.
+  socket.on('end', () => { try { socket.destroy(); } catch (e) { } });
   socket.on('error', () => { try { socket.destroy(); } catch (e) { } });
 });
 
@@ -101,6 +104,7 @@ class Conn {
     // atrás de um proxy TLS o socket é http, mas o navegador falou https
     this.proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || null;
     this.awaitingPong = false;
+    this.browsing = false;       // está olhando a lista de mesas do saguão
     this.id = 'u' + crypto.randomBytes(5).toString('hex');
     this.name = 'Jogador';
     this.room = null;
@@ -216,6 +220,7 @@ class Room {
 
   addHuman(conn) {
     conn.room = this.code;
+    conn.browsing = false;       // sentou: não precisa mais da lista do saguão
     this.conns.set(conn.id, conn);
     const taken = this.game.players.map(p => p.avatar);
     const av = AVATARS.find(a => !taken.includes(a)) || '🙂';
@@ -228,7 +233,7 @@ class Room {
   }
 
   addBot() {
-    if (this.game.players.length >= 8) return;
+    if (this.game.players.length >= MAX_SEATS) return;
     const used = this.game.players.map(p => p.persona && p.persona.key).filter(Boolean);
     const free = Poker.PERSONAS.filter(p => !used.includes(p.key));
     const pers = (free.length ? free : Poker.PERSONAS)[crypto.randomInt(free.length || Poker.PERSONAS.length)];
@@ -285,6 +290,7 @@ class Room {
       payload.url = publicUrl(c);
       c.send(payload);
     }
+    pushHall();   // mudou o elenco da mesa: o saguão precisa saber
   }
   broadcastState() {
     this.prune();
@@ -298,14 +304,65 @@ class Room {
     if (this.game.players.length < 2) return;
     this.playing = true;
     this.ctrl.start();
+    pushHall();
   }
 
   destroy() {
     this.ctrl.stop();
     for (const c of this.conns.values()) c.send({ t: 'kicked', msg: 'A mesa foi encerrada.' });
     rooms.delete(this.code);
+    pushHall();
     log(`mesa ${this.code} encerrada`);
   }
+}
+
+/* ============================================================
+   3b. Saguão — quem está online e quais mesas aceitam gente
+   ============================================================ */
+const MAX_SEATS = 8;
+
+function hallPayload() {
+  const mesas = [];
+  for (const r of rooms.values()) {
+    const host = r.conns.get(r.hostId);
+    const bots = r.game.players.filter(p => p.isBot).length;
+    mesas.push({
+      code: r.code,
+      host: host ? host.name : '—',
+      humans: r.conns.size,
+      bots,
+      seats: r.game.players.length,
+      playing: r.playing,
+      full: r.game.players.length >= MAX_SEATS
+    });
+  }
+  // quem dá para entrar primeiro; cheias e em jogo no fim
+  mesas.sort((a, b) =>
+    (a.full - b.full) || (a.playing - b.playing) || (b.humans - a.humans) || a.code.localeCompare(b.code));
+
+  const online = [];
+  for (const c of sockets) {
+    if (c.alive) online.push({ name: c.name, at: c.room || null });
+  }
+  online.sort((a, b) => (a.at ? 1 : 0) - (b.at ? 1 : 0) || a.name.localeCompare(b.name, 'pt-BR'));
+
+  return { t: 'hall', mesas, online, total: online.length };
+}
+
+// Uma entrada na mesa dispara várias mudanças seguidas (assento, anfitrião,
+// contagem). O debounce junta tudo num envio só.
+let hallTimer = null;
+function pushHall() {
+  if (hallTimer) return;
+  hallTimer = setTimeout(() => {
+    hallTimer = null;
+    let payload = null;
+    for (const c of sockets) {
+      if (!c.browsing || !c.alive) continue;
+      if (!payload) payload = hallPayload();
+      c.send(payload);
+    }
+  }, 80);
 }
 
 /* ============================================================
@@ -324,11 +381,21 @@ function onMessage(conn, m) {
     return;
   }
 
+  // saguão: assina a lista de mesas e de quem está online
+  if (m.t === 'browse') {
+    conn.name = clean(m.name) || conn.name;
+    conn.browsing = true;
+    conn.send(hallPayload());
+    pushHall();               // o nome dele entra na lista dos outros
+    return;
+  }
+  if (m.t === 'unbrowse') { conn.browsing = false; pushHall(); return; }
+
   if (m.t === 'join') {
     const code = String(m.code || '').toUpperCase().trim();
     const room = rooms.get(code);
     if (!room) return conn.send({ t: 'error', msg: 'Não achamos essa mesa. Confira o código.' });
-    if (room.game.players.length >= 8) return conn.send({ t: 'error', msg: 'A mesa está cheia (8 lugares).' });
+    if (room.game.players.length >= MAX_SEATS) return conn.send({ t: 'error', msg: 'A mesa está cheia (8 lugares).' });
     conn.name = clean(m.name) || 'Jogador';
     room.addHuman(conn);
     log(`${conn.name} entrou na mesa ${code}`);
@@ -361,7 +428,8 @@ function onMessage(conn, m) {
   if (m.t === 'leave') { leave(conn); return; }
 }
 
-function onClose(conn) { leave(conn); }
+// quem caiu some da lista de online, mesmo que não estivesse em mesa nenhuma
+function onClose(conn) { leave(conn); pushHall(); }
 
 function leave(conn) {
   const room = rooms.get(conn.room);
